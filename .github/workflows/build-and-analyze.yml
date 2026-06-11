@@ -1,0 +1,98 @@
+name: Build and Analyze
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-and-analyze-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Next.js app with bundle analyzer
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build with bundle analyzer
+        id: build
+        env:
+          ANALYZE: 'true'
+          NEXT_TELEMETRY_DISABLED: '1'
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee build.log
+
+      - name: Write build context
+        if: always()
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BRANCH: ${{ github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          ACTOR: ${{ github.actor }}
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+        run: |
+          mkdir -p artifact
+          cat > artifact/context.json <<EOF
+          {
+            "repository": "${REPOSITORY}",
+            "run_id": "${RUN_ID}",
+            "run_attempt": "${RUN_ATTEMPT}",
+            "event_name": "${EVENT_NAME}",
+            "branch": "${BRANCH}",
+            "head_sha": "${HEAD_SHA}",
+            "pr_number": "${PR_NUMBER}",
+            "actor": "${ACTOR}",
+            "build_outcome": "${BUILD_OUTCOME}"
+          }
+          EOF
+          cp bundle-budget.json artifact/bundle-budget.json
+          cp web/build.log artifact/build.log || true
+          if [ -d web/.next/analyze ]; then
+            mkdir -p artifact/analyze
+            cp -r web/.next/analyze/. artifact/analyze/
+          fi
+          if [ -f web/.next/build-manifest.json ]; then
+            cp web/.next/build-manifest.json artifact/build-manifest.json
+          fi
+          if [ -f web/.next/app-build-manifest.json ]; then
+            cp web/.next/app-build-manifest.json artifact/app-build-manifest.json
+          fi
+          echo "Artifact contents:"
+          ls -lR artifact
+
+      - name: Upload bundle-analysis artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-analysis
+          path: artifact/
+          retention-days: 14
+          if-no-files-found: error
