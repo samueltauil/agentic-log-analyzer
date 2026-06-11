@@ -20,26 +20,42 @@ timeout-minutes: 15
 tools:
   edit:
   bash:
+    # gh CLI for artifact download and metadata - the ONLY supported download path
+    # (direct curl/wget against *.blob.core.windows.net is blocked by the sandbox firewall)
     - "gh run download:*"
     - "gh run view:*"
     - "gh pr view:*"
     - "gh api:*"
+    # archive + JSON tooling
     - "unzip:*"
     - "jq:*"
+    # plain text inspection
     - "cat"
+    - "cat:*"
     - "head:*"
     - "tail:*"
     - "grep:*"
     - "wc:*"
+    - "sort:*"
+    - "uniq:*"
+    - "awk:*"
+    - "sed:*"
+    # filesystem inventory and scaffolding (read + create-only, no rm)
     - "ls:*"
     - "du:*"
     - "find:*"
     - "stat:*"
+    - "mkdir:*"
+    - "cp:*"
+    - "mv:*"
+    - "test:*"
+    # tiny utilities the agent needs for shell glue
+    - "echo:*"
+    - "printf:*"
+    - "true"
+    - "false"
+    # JS for any custom parsing of the analyzer output
     - "node:*"
-    - "awk:*"
-    - "sed:*"
-    - "sort:*"
-    - "uniq:*"
   github:
     toolsets: [default, actions]
   agentic-workflows:
@@ -91,9 +107,15 @@ The triggering CI run is identified by these GitHub Actions context values
    ls -lR ./artifacts
    ```
 
-   If the download fails (artifact missing, expired, or the build failed before
-   uploading), call the `missing_data` safe-output tool with a short reason and
-   stop. Do **not** invent numbers.
+   **Use only `gh run download`.** Do not try `curl` / `wget` / `python` against
+   the SAS URL returned by `download_workflow_run_artifact` — that URL points
+   at `*.blob.core.windows.net`, which is outside the sandbox firewall
+   allowlist and those binaries are not on your tool allowlist anyway. The
+   `gh` CLI handles the redirect correctly via `api.github.com`.
+
+   If `gh run download` itself fails (artifact missing, expired, or the build
+   failed before uploading), call the `missing_data` safe-output tool with a
+   short reason and stop. Do **not** invent numbers.
 
 2. **Read context.** `cat ./artifacts/context.json` to recover:
    - `event_name` — `pull_request`, `push`, or `workflow_dispatch`
