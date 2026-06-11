@@ -44,6 +44,16 @@ jobs:
           set -o pipefail
           npm run build 2>&1 | tee build.log
 
+      - name: Extract bundle stats JSON
+        if: always()
+        shell: bash
+        run: |
+          if [ -d .next/analyze ]; then
+            node scripts/extract-bundle-stats.mjs .next/analyze
+          else
+            echo "No .next/analyze directory — analyzer did not run."
+          fi
+
       - name: Write build context
         if: always()
         shell: bash

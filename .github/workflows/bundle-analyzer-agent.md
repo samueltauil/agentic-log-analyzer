@@ -111,11 +111,33 @@ The triggering CI run is identified by these GitHub Actions context values
    - The "First Load JS shared by all" total
 
 4. **Inspect analyzer output.** `./artifacts/analyze/` contains
-   `client.html`, `nodejs.html`, and `edge.html` from `@next/bundle-analyzer`.
-   These are large HTML files with an embedded JSON tree of modules and sizes.
-   Use bash + `grep`/`sed`/`node` to extract the top 10 largest modules from
-   `client.html`. Look specifically for any suspicious dependency from the
-   budget file (lodash, moment, chart.js, etc.) and report its parsed size.
+   `@next/bundle-analyzer` reports for each runtime. **Prefer the JSON files**
+   over the HTML — they are pre-extracted and trivially `jq`-queryable:
+
+   - `client-stats.json` — totals, entrypoints, per-chunk sizes for the
+     browser bundle. Same for `nodejs-stats.json` and `edge-stats.json`.
+   - `client-modules.json` — flat list of every module with `path`,
+     `statSize`, `parsedSize`, `gzipSize`, sorted by `parsedSize` descending.
+
+   Example queries:
+
+   ```bash
+   # totals + entrypoints for the client bundle
+   jq '{totals, entrypoints}' ./artifacts/analyze/client-stats.json
+
+   # top 10 largest modules by parsed size in the client bundle
+   jq '.[:10] | map({path, parsedSize, gzipSize})' \
+     ./artifacts/analyze/client-modules.json
+
+   # search for any suspicious dependency from the budget file
+   jq '[.[] | select(.path | test("lodash|moment|chart\\.js|rxjs|material-ui"))]' \
+     ./artifacts/analyze/client-modules.json
+   ```
+
+   The `*.html` files are still present (the original webpack-bundle-analyzer
+   treemaps) — link to one in the report for humans, but do not try to parse
+   them. If the `*-stats.json` files are missing, the build step that
+   extracts them failed; fall back to parsing `build.log` and say so.
 
 5. **Decide a verdict** by comparing measured sizes to the budget:
    - `success` — all routes' First Load JS under the `warn` threshold and no
