@@ -19,43 +19,17 @@ timeout-minutes: 15
 
 tools:
   edit:
-  bash:
-    # gh CLI for artifact download and metadata - the ONLY supported download path
-    # (direct curl/wget against *.blob.core.windows.net is blocked by the sandbox firewall)
-    - "gh run download:*"
-    - "gh run view:*"
-    - "gh pr view:*"
-    - "gh api:*"
-    # archive + JSON tooling
-    - "unzip:*"
-    - "jq:*"
-    # plain text inspection
-    - "cat"
-    - "cat:*"
-    - "head:*"
-    - "tail:*"
-    - "grep:*"
-    - "wc:*"
-    - "sort:*"
-    - "uniq:*"
-    - "awk:*"
-    - "sed:*"
-    # filesystem inventory and scaffolding (read + create-only, no rm)
-    - "ls:*"
-    - "du:*"
-    - "find:*"
-    - "stat:*"
-    - "mkdir:*"
-    - "cp:*"
-    - "mv:*"
-    - "test:*"
-    # tiny utilities the agent needs for shell glue
-    - "echo:*"
-    - "printf:*"
-    - "true"
-    - "false"
-    # JS for any custom parsing of the analyzer output
-    - "node:*"
+  # Unrestricted shell. The Copilot CLI's per-command allowlist breaks down on
+  # chained commands (e.g. `mkdir -p x && gh run download ... && ls -lR x`):
+  # the chain is treated as one opaque string and rejected because it does not
+  # match any single entry. The real security boundary for this workflow is
+  # NOT the bash allowlist, it is the layered guardrails:
+  #   - Network egress is restricted by the gh-aw Squid firewall (~40 domains)
+  #   - The agent's GITHUB_TOKEN is read-only (contents:read, actions:read,
+  #     pull-requests:read, issues:read)
+  #   - The agent cannot mutate anything outside the safe-outputs gate below
+  #   - The job runs in an ephemeral sandbox container
+  bash: [":*"]
   github:
     toolsets: [default, actions]
   agentic-workflows:
